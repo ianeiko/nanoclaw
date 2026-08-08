@@ -48,9 +48,9 @@ export interface AppServer {
    * request/response pairs are rejected separately via failPending — but a
    * turn in flight has NO pending request (turn/start already resolved); it
    * is parked on a notification waker that a dead process will never kick.
-   * Without these handlers a mid-turn crash surfaces as a 10-minute turn
-   * timeout instead of the real exit code, after the --rm container has
-   * already taken the server's stderr with it.
+   * Without these handlers a mid-turn crash surfaces as a turn timeout instead
+   * of the real exit code, after the --rm container has already taken the
+   * server's stderr with it.
    */
   exitHandlers: Array<(err: Error) => void>;
 }
@@ -70,6 +70,7 @@ export type CodexReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high
 // defaults in config.toml; threads and turns inherit them, never override them.
 const CODEX_SANDBOX_MODE = 'danger-full-access';
 const CODEX_APPROVAL_POLICY = 'never';
+const CODEX_SUBPROCESS_PATH = '/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
 const CODEX_ENV_ALLOWLIST = new Set([
   'ALL_PROXY',
@@ -382,10 +383,15 @@ export function writeCodexConfigToml(
   const lines: string[] = [
     `sandbox_mode = ${tomlBasicString(CODEX_SANDBOX_MODE)}`,
     `approval_policy = ${tomlBasicString(CODEX_APPROVAL_POLICY)}`,
+    'allow_login_shell = false',
     `project_doc_max_bytes = ${CODEX_PROJECT_DOC_MAX_BYTES}`,
   ];
   if (opts.model) lines.push(`model = ${tomlBasicString(opts.model)}`);
   if (opts.effort) lines.push(`model_reasoning_effort = ${tomlBasicString(opts.effort)}`);
+  lines.push('');
+  lines.push('[shell_environment_policy]');
+  lines.push('inherit = "all"');
+  lines.push(`set = { PATH = ${tomlBasicString(CODEX_SUBPROCESS_PATH)} }`);
   lines.push('');
 
   for (const [name, config] of Object.entries(servers)) {
@@ -414,6 +420,15 @@ export function buildCodexProcessEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
   }
   if (!next.CODEX_HOME) next.CODEX_HOME = next.HOME ? path.join(next.HOME, '.codex') : '/home/node/.codex';
   if (!next.HOME) next.HOME = '/home/node';
+
+  const pathParts = (next.PATH || '/usr/local/bin:/usr/bin:/bin')
+    .split(':')
+    .filter(Boolean);
+  if (!pathParts.includes('/pnpm')) {
+    pathParts.unshift('/pnpm');
+  }
+  next.PATH = pathParts.join(':');
+
   return next;
 }
 

@@ -1,0 +1,77 @@
+--- a/container/agent-runner/src/providers/codex.ts
++++ b/container/agent-runner/src/providers/codex.ts
+@@ -28,9 +28,63 @@
+   writeCodexConfigToml,
+ } from './codex-app-server.js';
+ 
+-const TURN_TIMEOUT_MS = 10 * 60 * 1000;
++const TURN_TIMEOUT_MS = 30 * 60 * 1000;
+ const SUPPORTED_EFFORTS = new Set<CodexReasoningEffort>(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
+ 
++// Codex auto-discovers skills from `$CODEX_HOME/skills/<name>/SKILL.md` only —
++// it injects each skill's name+description so the model can invoke it. NanoClaw
++// runtime skills are mounted at `/workspace/agent/.agents/skills/<name>` (a path
++// Codex does not scan), so without this bridge they are invisible to the model —
++// AGENTS.md merely points at them in prose. Symlink each selected runtime skill
++// into `$CODEX_HOME/skills` at boot so Codex discovers them natively, the same
++// place its own `skill-installer` writes to.
++export const RUNTIME_SKILLS_DIR = '/workspace/agent/.agents/skills';
++
++export function linkRuntimeSkillsIntoCodexHome(
++  runtimeSkillsDir: string = RUNTIME_SKILLS_DIR,
++  codexHome: string = process.env.CODEX_HOME || '/home/node/.codex',
++): void {
++  let entries: string[];
++  try {
++    entries = fs.readdirSync(runtimeSkillsDir);
++  } catch {
++    return; // no runtime skills mounted for this group
++  }
++
++  const skillsDest = path.join(codexHome, 'skills');
++  fs.mkdirSync(skillsDest, { recursive: true });
++
++  for (const name of entries) {
++    // Skip Codex-managed entries (e.g. `.system`) and dotfiles.
++    if (name.startsWith('.')) continue;
++
++    // Resolve through the runtime symlink to the real read-only skill source
++    // (`/app/skills/<name>`) so Codex reads SKILL.md without a double hop.
++    const source = path.join(runtimeSkillsDir, name);
++    let target: string;
++    try {
++      target = fs.realpathSync(source);
++    } catch {
++      continue; // dangling link — skip
++    }
++
++    const link = path.join(skillsDest, name);
++    try {
++      const stat = fs.lstatSync(link);
++      if (!stat.isSymbolicLink()) continue; // real dir (agent-authored / system) wins — never clobber
++      if (fs.readlinkSync(link) === target) continue; // already correct
++      fs.unlinkSync(link);
++    } catch {
++      // missing — create below
++    }
++    try {
++      fs.symlinkSync(target, link);
++    } catch {
++      // best-effort: a race or permission issue shouldn't abort the turn
++    }
++  }
++}
++
+ export interface CodexRuntimeDeps {
+   writeCodexConfigToml: typeof writeCodexConfigToml;
+   spawnCodexAppServer: typeof spawnCodexAppServer;
+@@ -138,6 +192,9 @@
+     const self = this;
+ 
+     async function* gen(): AsyncGenerator<ProviderEvent> {
++      // Bridge NanoClaw runtime skills into Codex's native skill dir before the
++      // app-server starts, so this session's model can discover and invoke them.
++      linkRuntimeSkillsIntoCodexHome();
+       self.runtime.writeCodexConfigToml(self.mcpServers, { model: self.model, effort: self.effort });
+       const server = self.runtime.spawnCodexAppServer();
+       activeServer = server;

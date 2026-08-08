@@ -172,7 +172,7 @@ describe('CodexProvider active turns', () => {
 
     // No pending request exists mid-turn (turn/start already resolved), so
     // only the exitHandlers seam can end the turn — without it this parks
-    // on the waker until the 10-minute turn timeout.
+    // on the waker until the turn timeout.
     fake.crashServer(new Error('Codex app-server exited: code=1 signal=null'));
 
     // The generator yields the error event, then rethrows to its consumer.

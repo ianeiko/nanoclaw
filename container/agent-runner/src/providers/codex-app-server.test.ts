@@ -49,9 +49,13 @@ describe('Codex config TOML', () => {
     const content = fs.readFileSync(path.join(tmpHome, '.codex', 'config.toml'), 'utf-8');
     expect(content).toContain('sandbox_mode = "danger-full-access"');
     expect(content).toContain('approval_policy = "never"');
+    expect(content).toContain('allow_login_shell = false');
     expect(content).toContain('project_doc_max_bytes = 32768');
     expect(content).toContain('model = "gpt-5"');
     expect(content).toContain('model_reasoning_effort = "medium"');
+    expect(content).toContain('[shell_environment_policy]');
+    expect(content).toContain('inherit = "all"');
+    expect(content).toContain('set = { PATH = "/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }');
     expect(content).not.toContain('[sandbox_workspace_write]');
     expect(content).not.toContain('writable_roots =');
     expect(content).toContain('[mcp_servers.nanoclaw]');
@@ -138,13 +142,22 @@ describe('Codex process env', () => {
       SOME_TOKEN: 'token',
     });
 
-    expect(env.PATH).toBe('/bin');
+    expect(env.PATH).toBe('/pnpm:/bin');
     expect(env.HOME).toBe('/home/node');
     expect(env.CODEX_HOME).toBe('/home/node/.codex');
     expect(env.HTTPS_PROXY).toBe('http://proxy');
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.ONECLI_API_KEY).toBeUndefined();
     expect(env.SOME_TOKEN).toBeUndefined();
+  });
+
+  it('does not duplicate pnpm shim path when forwarding Codex process env', () => {
+    const env = buildCodexProcessEnv({
+      PATH: '/pnpm:/usr/local/bin:/usr/bin:/bin',
+      HOME: '/home/node',
+    });
+
+    expect(env.PATH).toBe('/pnpm:/usr/local/bin:/usr/bin:/bin');
   });
 });
 
