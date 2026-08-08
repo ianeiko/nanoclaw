@@ -247,8 +247,14 @@ function formatAttachments(attachments: any[] | undefined): string {
     const type = a.type || 'file';
     const localPath = a.localPath ? `/workspace/${a.localPath}` : '';
     const url = a.url || '';
+    // A transcript is authoritative (produced by the runner via ElevenLabs
+    // before the model saw the message). Surface it inline so the agent treats
+    // it as the message content — voice notes usually carry empty text.
+    const transcript = a.transcript
+      ? `\nTranscript: "${escapeXml(String(a.transcript))}"`
+      : '';
     if (localPath) {
-      return `[${type}: ${escapeXml(name)} — saved to ${escapeXml(localPath)}]`;
+      return `[${type}: ${escapeXml(name)} — saved to ${escapeXml(localPath)}]${transcript}`;
     }
     return url ? `[${type}: ${escapeXml(name)} (${escapeXml(url)})]` : `[${type}: ${escapeXml(name)}]`;
   });
